@@ -16,6 +16,7 @@ class Company(Base):
     industry: Mapped[str] = mapped_column(String(120), nullable=False)
     headquarters: Mapped[str] = mapped_column(String(160), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
     employees: Mapped[list["Employee"]] = relationship(back_populates="company", cascade="all, delete-orphan")
     job_postings: Mapped[list["JobPosting"]] = relationship(back_populates="company", cascade="all, delete-orphan")
@@ -29,6 +30,7 @@ class CompanyDatasetRecord(Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     company_id: Mapped[UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True, nullable=False)
+    source_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class Employee(CompanyDatasetRecord):

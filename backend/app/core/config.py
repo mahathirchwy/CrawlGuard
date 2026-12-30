@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite:///./crawlguard.db"
     cors_origins: str = "http://localhost:5173"
+    stale_after_days: int = 90
 
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[3] / ".env", extra="ignore")
 

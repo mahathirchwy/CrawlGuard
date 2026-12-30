@@ -1,68 +1,140 @@
-# CrawlGuard — Phase A foundation
+# CrawlGuard
 
-CrawlGuard is an independent prototype for data pipeline observability and reliability. It is inspired by the general problem space of data infrastructure products; it is not affiliated with MixRank and contains no MixRank data. All included sample records are fictional and generated locally.
+CrawlGuard is an independent, synthetic-data-only pipeline observability and reliability MVP. It has no affiliation with MixRank and contains no proprietary or third-party company data.
+
+## What works
+
+- Six interconnected datasets: companies, synthetic employees, job postings, website technologies, mobile apps, and developer repositories. Child records use stable company UUIDs.
+- JSON ingestion endpoints with persistent batches, deterministic generated IDs, natural-key duplicate detection, and optional idempotency keys.
+- Quality checks for missing required fields, unexpected schema fields, stale `source_updated_at` timestamps, invalid values, and unknown company references.
+- Batch result counts and statuses (`completed`, `partial`, `failed`), stored source payloads, manual replay, and corrected replay support.
+- Record snapshots for inserts and changes, with a per-record history endpoint.
+- Dashboard metrics backed by database counts, batch outcomes, open incidents, and stored benchmark runs.
+- A guided demo that generates records in all six datasets, injects synthetic defects, reports incidents, repairs and replays the defect batch, and resolves the original incidents.
+- A timed benchmark that writes a configurable synthetic row count to each dataset and stores measured elapsed time and throughput.
+
+All ingestion and demo data is fictional and generated in the application. No real data source or external crawler is connected.
 
 ## Architecture
 
 ```text
-frontend/                         React + Vite + TypeScript dashboard shell
-backend/app/api/                  FastAPI routes and HTTP contracts
-backend/app/core/                 Environment-backed settings
-backend/app/db/                   SQLAlchemy base, engine, session dependency
-backend/app/models/               Six linked datasets and pipeline operations
-backend/app/services/             Dataset summary and deterministic demo data
-backend/migrations/               Alembic schema migration environment
-backend/tests/                    API and synthetic-data tests
+backend/app/api/             FastAPI health, metrics, ingest, replay, demo, benchmark routes
+backend/app/models/          SQLAlchemy dataset, batch, incident, history, benchmark models
+backend/app/services/        Validation, idempotent upsert, synthetic generation and metrics
+backend/migrations/          Alembic baseline and MVP schema upgrade
+backend/tests/               SQLite-backed API and ingestion tests
+frontend/src/app/            Responsive dashboard and guided workflow
+frontend/src/features/       Typed API client
 ```
 
-The six datasets are companies, synthetic employees, job postings, website technologies, mobile apps, and developer repositories. Each related row uses a foreign key to a stable company UUID. Synthetic company IDs are UUIDv5 values derived from fixed fictional slugs, so repeated generation produces the same identifiers. Operational tables track ingestion batches, validation incidents, and record snapshots/version numbers.
+### HTTP endpoints
 
-## Requirements
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/health` | Database connectivity check |
+| `GET` | `/api/v1/datasets/summary` | Counts for the six datasets |
+| `GET` | `/api/v1/dashboard/metrics` | Dashboard counts, recent batches, incidents, and benchmark history |
+| `POST` | `/api/v1/datasets/{dataset}/ingest` | Ingest a JSON batch for one dataset |
+| `GET` | `/api/v1/ingestion/batches` | List the latest 100 batches |
+| `POST` | `/api/v1/ingestion/batches/{id}/replay` | Replay the saved payload, or send corrected `{"records": [...]}` |
+| `GET` | `/api/v1/incidents?open_only=true` | List validation incidents |
+| `GET` | `/api/v1/records/{dataset}/{record_id}/history` | Read stored record versions |
+| `POST` | `/api/v1/demo/run` | Ingest the guided demo and inject defects |
+| `POST` | `/api/v1/demo/recover` | Repair and replay the guided demo defect batch |
+| `POST` | `/api/v1/benchmarks/run` | Run a measured workload; JSON body accepts `records_per_dataset` (1–5000) |
 
-- Python 3.11+
-- Node.js 20 or newer and npm
-- PostgreSQL for production. Docker Compose is one way to run PostgreSQL locally, but Docker is not required for development.
+Ingestion request example:
 
-## Local development
+```json
+{
+  "source": "local-demo",
+  "idempotency_key": "companies-import-001",
+  "records": [
+    {
+      "name": "Fictional Sample Co",
+      "domain": "sample.demo.example",
+      "industry": "Analytics",
+      "headquarters": "Toronto, Canada"
+    }
+  ]
+}
+```
 
-1. Copy `.env.example` to `.env`. It selects a local SQLite file for development. SQLite is suitable for this prototype and single-user local runs; it has different locking, concurrency, type, and JSON behavior from PostgreSQL and is not a substitute for PostgreSQL production validation.
-2. Install and migrate the backend from the repository root:
+For child datasets, `company_id` must refer to a company already in the database. The six dataset names are `companies`, `employees`, `job_postings`, `website_technologies`, `mobile_apps`, and `developer_repositories`. Reusing an idempotency key returns the original batch. Without a key, stable IDs and dataset natural keys still make repeated rows idempotent. Unknown fields create schema-drift incidents; rows with missing required fields, stale timestamps, invalid values, or broken references are rejected.
 
-   ```powershell
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   $env:DATABASE_URL = "sqlite:///./crawlguard.db"
-   .\.venv\Scripts\alembic.exe -c backend\alembic.ini upgrade head
-   .\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
-   ```
+## Local development on Windows (no Docker)
 
-3. In a second PowerShell terminal, start the dashboard:
+Requirements: Python 3.11+, Node.js 20+, and npm. SQLite is the default development database and is stored in `crawlguard.db` in the repository root.
 
-   ```powershell
-   Set-Location C:\Users\User\CrawlGuard\frontend
-   npm.cmd install
-   npm.cmd run dev
-   ```
-
-Open `http://localhost:5173`. The API docs are at `http://localhost:8000/docs`; the health and dataset summary endpoints are `/api/v1/health` and `/api/v1/datasets/summary`.
-
-To add the deterministic fictional demo graph to the configured database, run from the repository root after installing the backend:
+Install dependencies once:
 
 ```powershell
-python -c "from app.db.session import SessionLocal; from app.services.synthetic_data import seed_synthetic_data; db=SessionLocal(); print(f'Added {seed_synthetic_data(db)} companies'); db.close()"
+Set-Location 'C:\Users\User\CrawlGuard'
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+Set-Location frontend
+npm.cmd install
 ```
 
-For PostgreSQL, set `DATABASE_URL` to a PostgreSQL URL such as `postgresql+psycopg://USER:PASSWORD@localhost:5432/crawlguard`, then run the same Alembic migration before starting the API. The Compose setup below configures PostgreSQL for the full stack.
+Start the backend in one PowerShell terminal:
+
+```powershell
+Set-Location 'C:\Users\User\CrawlGuard'
+$env:DATABASE_URL = 'sqlite:///./crawlguard.db'
+.\.venv\Scripts\alembic.exe -c backend\alembic.ini upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+Start the frontend in a second terminal:
+
+```powershell
+Set-Location 'C:\Users\User\CrawlGuard\frontend'
+npm.cmd run dev
+```
+
+Open `http://localhost:5173`. API docs are at `http://localhost:8000/docs`. The UI’s guided demo and benchmark make real API writes to the configured database.
+
+To run automated checks from the repository root:
+
+```powershell
+$env:DATABASE_URL = 'sqlite:///./crawlguard.db'
+.\.venv\Scripts\python.exe -m pytest -q
+Set-Location frontend
+npm.cmd run build
+```
+
+## SQLite and PostgreSQL
+
+SQLite supports local development and the automated suite. It is a single-file database with different locking, write concurrency, type handling, and JSON behavior from PostgreSQL. The tests use isolated in-memory SQLite databases and do not verify PostgreSQL-specific behavior. Use PostgreSQL for production and validate migrations, workload behavior, backups, and operational settings against the PostgreSQL version you deploy.
+
+To use an existing local PostgreSQL database, set its SQLAlchemy URL before migration and launch, for example:
+
+```powershell
+$env:DATABASE_URL = 'postgresql+psycopg://USER:PASSWORD@localhost:5432/crawlguard'
+.\.venv\Scripts\alembic.exe -c backend\alembic.ini upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+The database and credentials in the example Compose file are for local development. Do not use those credentials for a public deployment.
 
 ## Docker Compose
 
-`docker compose up --build` starts PostgreSQL, runs the Alembic migration, starts the API, and serves the built dashboard. PostgreSQL is exposed on port 5432, the API on 8000, and the dashboard on 5173. The default Compose credentials are for local development only.
-
-## Tests and frontend build
+When Docker Desktop is available, the complete local stack can be started from the repository root:
 
 ```powershell
-pytest
-cd frontend
-npm run build
+docker compose up --build
 ```
 
-The automated tests use an in-memory SQLite database, so they do not require Docker or PostgreSQL. Passing those tests does not verify PostgreSQL-specific behavior. The Phase A API intentionally provides only health and aggregate dataset summary endpoints. Ingestion execution, incident workflows, authentication, and record-level browsing are outside this foundation phase.
+Compose starts PostgreSQL, applies Alembic migrations, starts FastAPI, and serves the built Vite dashboard with Nginx. Ports are 5432 (PostgreSQL), 8000 (API), and 5173 (dashboard). The API container uses PostgreSQL even though `.env.example` selects SQLite for host development.
+
+## Deployment notes
+
+- Build the API image with the root `Dockerfile` and the dashboard image with `frontend/Dockerfile`.
+- Provide a managed PostgreSQL `DATABASE_URL` and set `CORS_ORIGINS` to the deployed frontend origin. Run `alembic -c backend/alembic.ini upgrade head` as a deployment migration step before serving traffic.
+- Build the frontend with `VITE_API_BASE_URL` set to the reachable public API prefix; Vite embeds this value at build time.
+- Supply secrets through the deployment platform, use TLS, restrict database network access, and replace the local Compose credentials before any internet-facing deployment.
+- This MVP has no user authentication, authorization, tenant isolation, rate limiting, production secret management, or background job queue. Keep it behind trusted network controls until those are added.
+
+## Verification and known limits
+
+The backend suite exercises ingestion, duplicates/idempotency, validation incidents, history, replay, guided recovery, metrics, and a small measured benchmark using SQLite. Benchmark output is a local observed result, not a performance guarantee; it depends on hardware, database settings, and record size. Docker deployment and PostgreSQL operation have not been verified in environments where Docker/PostgreSQL are unavailable.

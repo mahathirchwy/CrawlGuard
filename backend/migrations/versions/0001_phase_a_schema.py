@@ -1,8 +1,4 @@
-"""Create Phase A dataset and pipeline observability schema."""
-from alembic import op
-
-from app.db.base import Base
-from app import models  # noqa: F401
+"""Initial schema revision retained for databases created during Phase A."""
 
 revision = "0001_phase_a_schema"
 down_revision = None
@@ -11,8 +7,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    Base.metadata.create_all(bind=op.get_bind())
+    # The original Phase A revision used metadata.create_all(). New installs
+    # create the current schema in 0002; existing installs already have these
+    # original tables and are upgraded there as well.
+    pass
 
 
 def downgrade() -> None:
-    Base.metadata.drop_all(bind=op.get_bind())
+    pass
