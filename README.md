@@ -21,28 +21,26 @@ The six datasets are companies, synthetic employees, job postings, website techn
 
 - Python 3.11+
 - Node.js 20 or newer and npm
-- Docker Compose (for the PostgreSQL-backed stack)
+- PostgreSQL for production. Docker Compose is one way to run PostgreSQL locally, but Docker is not required for development.
 
 ## Local development
 
-1. Copy `.env.example` to `.env`. The example config targets PostgreSQL from the host; for a quick API-only run without Docker, set `DATABASE_URL=sqlite:///./crawlguard.db`.
-2. Install and migrate the backend:
+1. Copy `.env.example` to `.env`. It selects a local SQLite file for development. SQLite is suitable for this prototype and single-user local runs; it has different locking, concurrency, type, and JSON behavior from PostgreSQL and is not a substitute for PostgreSQL production validation.
+2. Install and migrate the backend from the repository root:
 
    ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   cd backend
-   alembic upgrade head
-   uvicorn app.main:app --reload
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   $env:DATABASE_URL = "sqlite:///./crawlguard.db"
+   .\.venv\Scripts\alembic.exe -c backend\alembic.ini upgrade head
+   .\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
    ```
 
-3. In a second terminal, start the dashboard:
+3. In a second PowerShell terminal, start the dashboard:
 
    ```powershell
-   cd frontend
-   npm install
-   npm run dev
+   Set-Location C:\Users\User\CrawlGuard\frontend
+   npm.cmd install
+   npm.cmd run dev
    ```
 
 Open `http://localhost:5173`. The API docs are at `http://localhost:8000/docs`; the health and dataset summary endpoints are `/api/v1/health` and `/api/v1/datasets/summary`.
@@ -52,6 +50,8 @@ To add the deterministic fictional demo graph to the configured database, run fr
 ```powershell
 python -c "from app.db.session import SessionLocal; from app.services.synthetic_data import seed_synthetic_data; db=SessionLocal(); print(f'Added {seed_synthetic_data(db)} companies'); db.close()"
 ```
+
+For PostgreSQL, set `DATABASE_URL` to a PostgreSQL URL such as `postgresql+psycopg://USER:PASSWORD@localhost:5432/crawlguard`, then run the same Alembic migration before starting the API. The Compose setup below configures PostgreSQL for the full stack.
 
 ## Docker Compose
 
@@ -65,4 +65,4 @@ cd frontend
 npm run build
 ```
 
-The Phase A API intentionally provides only health and aggregate dataset summary endpoints. Ingestion execution, incident workflows, authentication, and record-level browsing are outside this foundation phase.
+The automated tests use an in-memory SQLite database, so they do not require Docker or PostgreSQL. Passing those tests does not verify PostgreSQL-specific behavior. The Phase A API intentionally provides only health and aggregate dataset summary endpoints. Ingestion execution, incident workflows, authentication, and record-level browsing are outside this foundation phase.
