@@ -1,0 +1,1 @@
+"""CrawlGuard API application."""
